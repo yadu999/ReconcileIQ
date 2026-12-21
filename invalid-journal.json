@@ -1,0 +1,21 @@
+{
+    "description":  "Unbalanced journal validation test",
+    "lines":  [
+                  {
+                      "creditAmount":  0,
+                      "description":  "Test debit",
+                      "ledgerAccountId":  "e8c79314-b467-4347-a658-1f28f0f8b807",
+                      "debitAmount":  1000
+                  },
+                  {
+                      "creditAmount":  900,
+                      "description":  "Test credit",
+                      "ledgerAccountId":  "fa2db150-cba3-4653-839c-8830e54126cc",
+                      "debitAmount":  0
+                  }
+              ],
+    "businessAccountId":  "3287927f-58da-44d5-a01d-abcd6c4630cb",
+    "referenceType":  "TEST_INVALID",
+    "currency":  "INR",
+    "entryNumber":  "JE-2026-0002"
+}

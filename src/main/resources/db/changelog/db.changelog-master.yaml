@@ -1,0 +1,13 @@
+
+databaseChangeLog:
+  - include:
+      file: db/changelog/changes/001-initial-schema.sql
+
+  - include:
+      file: db/changelog/changes/002-core-financial-schema.sql
+
+  - include:
+      file: db/changelog/changes/003-ledger-schema.sql
+
+  - include:
+      file: db/changelog/changes/004-normalize-currency-columns.sql

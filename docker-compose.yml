@@ -1,0 +1,21 @@
+﻿services:
+  postgres:
+    image: postgres:16
+    container_name: reconcileiq-postgres
+    restart: unless-stopped
+    environment:
+      POSTGRES_DB: reconcileiq
+      POSTGRES_USER: reconcileiq
+      POSTGRES_PASSWORD: dev_reconcileiq_2026
+    ports:
+      - "5432:5432"
+    volumes:
+      - reconcileiq_data:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U reconcileiq -d reconcileiq"]
+      interval: 5s
+      timeout: 5s
+      retries: 10
+
+volumes:
+  reconcileiq_data:
