@@ -23,6 +23,9 @@ public class CustomerOrder {
     @Column(name = "order_number", nullable = false, length = 100)
     private String orderNumber;
 
+    @Column(name = "razorpay_order_id", length = 100)
+    private String razorpayOrderId;
+
     @Column(name = "total_amount", nullable = false,
             precision = 19, scale = 2)
     private BigDecimal totalAmount;
@@ -77,6 +80,14 @@ public class CustomerOrder {
 
     public void setOrderNumber(String orderNumber) {
         this.orderNumber = orderNumber;
+    }
+
+    public String getRazorpayOrderId() {
+        return razorpayOrderId;
+    }
+
+    public void setRazorpayOrderId(String razorpayOrderId) {
+        this.razorpayOrderId = razorpayOrderId;
     }
 
     public BigDecimal getTotalAmount() {
