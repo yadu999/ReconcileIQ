@@ -4,6 +4,7 @@ package com.reconcileiq.ledger.service;
 import com.reconcileiq.ledger.entity.*;
 import com.reconcileiq.ledger.repository.*;
 import com.reconcileiq.payment.entity.Payment;
+import com.reconcileiq.settlement.entity.RazorpaySettlement;
 
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
@@ -186,7 +187,6 @@ public class JournalPostingService {
 
         UUID businessAccountId = payment.getBusinessAccountId();
 
-        // Check whether this payment has already been posted.
         boolean alreadyPosted = entryRepository
                 .existsByBusinessAccountIdAndReferenceTypeAndReferenceId(
                         businessAccountId,
@@ -198,7 +198,6 @@ public class JournalPostingService {
             return;
         }
 
-        // Get Razorpay Clearing account (1010).
         LedgerAccount clearingAccount = accountRepository
                 .findByBusinessAccountIdAndAccountCode(
                         businessAccountId,
@@ -208,7 +207,6 @@ public class JournalPostingService {
                         "Razorpay Clearing account (1010) not found"
                 ));
 
-        // Get Sales Revenue account (4000).
         LedgerAccount revenueAccount = accountRepository
                 .findByBusinessAccountIdAndAccountCode(
                         businessAccountId,
@@ -218,7 +216,6 @@ public class JournalPostingService {
                         "Sales Revenue account (4000) not found"
                 ));
 
-        // Create journal entry.
         JournalEntry entry = new JournalEntry();
 
         entry.setBusinessAccountId(businessAccountId);
@@ -233,30 +230,165 @@ public class JournalPostingService {
 
         entry.setCurrency(payment.getCurrency());
 
-        // Debit Razorpay Clearing.
         JournalLine debitLine = new JournalLine();
 
         debitLine.setLedgerAccountId(clearingAccount.getId());
         debitLine.setDebitAmount(payment.getAmount());
         debitLine.setCreditAmount(BigDecimal.ZERO);
-        debitLine.setDescription(
-                "Razorpay payment received"
-        );
+        debitLine.setDescription("Razorpay payment received");
 
-        // Credit Sales Revenue.
         JournalLine creditLine = new JournalLine();
 
         creditLine.setLedgerAccountId(revenueAccount.getId());
         creditLine.setDebitAmount(BigDecimal.ZERO);
         creditLine.setCreditAmount(payment.getAmount());
-        creditLine.setDescription(
-                "Revenue from captured payment"
-        );
+        creditLine.setDescription("Revenue from captured payment");
 
-        // Validate and post the balanced journal.
         postJournal(
                 entry,
                 List.of(debitLine, creditLine)
+        );
+    }
+
+    // Automatically post Razorpay settlement journal
+    @Transactional
+    public void postSettlement(RazorpaySettlement settlement) {
+
+        if (settlement == null || settlement.getId() == null) {
+            throw new IllegalArgumentException(
+                    "Settlement is required"
+            );
+        }
+
+        UUID businessAccountId = settlement.getBusinessAccountId();
+
+        if (businessAccountId == null) {
+            throw new IllegalArgumentException(
+                    "Settlement business account is required"
+            );
+        }
+
+        if (!"RECEIVED".equalsIgnoreCase(settlement.getStatus())) {
+            throw new IllegalArgumentException(
+                    "Only RECEIVED settlements can be posted"
+            );
+        }
+
+        boolean alreadyPosted = entryRepository
+                .existsByBusinessAccountIdAndReferenceTypeAndReferenceId(
+                        businessAccountId,
+                        "SETTLEMENT",
+                        settlement.getId()
+                );
+
+        if (alreadyPosted) {
+            return;
+        }
+
+        BigDecimal gross = settlement.getGrossAmount();
+        BigDecimal net = settlement.getNetAmount();
+        BigDecimal fee = settlement.getFeeAmount();
+        BigDecimal tax = settlement.getTaxAmount();
+
+        if (gross == null || net == null
+                || fee == null || tax == null
+                || gross.signum() <= 0
+                || net.signum() < 0
+                || fee.signum() < 0
+                || tax.signum() < 0) {
+
+            throw new IllegalArgumentException(
+                    "Invalid settlement amounts"
+            );
+        }
+
+        BigDecimal feesAndTax = fee.add(tax);
+
+        if (gross.compareTo(net.add(feesAndTax)) != 0) {
+            throw new IllegalArgumentException(
+                    "Settlement amounts do not balance"
+            );
+        }
+
+        if (net.signum() <= 0 || feesAndTax.signum() <= 0) {
+            throw new IllegalArgumentException(
+                    "Settlement requires positive net payout and fees"
+            );
+        }
+
+        String currency = settlement.getCurrency();
+
+        if (currency == null || !currency.matches("[A-Z]{3}")) {
+            throw new IllegalArgumentException(
+                    "Invalid settlement currency"
+            );
+        }
+
+        LedgerAccount bankAccount = accountRepository
+                .findByBusinessAccountIdAndAccountCode(
+                        businessAccountId, "1000")
+                .orElseThrow(() -> new IllegalStateException(
+                        "Bank Account (1000) not found"));
+
+        LedgerAccount clearingAccount = accountRepository
+                .findByBusinessAccountIdAndAccountCode(
+                        businessAccountId, "1010")
+                .orElseThrow(() -> new IllegalStateException(
+                        "Razorpay Clearing (1010) not found"));
+
+        LedgerAccount feeAccount = accountRepository
+                .findByBusinessAccountIdAndAccountCode(
+                        businessAccountId, "5000")
+                .orElseThrow(() -> new IllegalStateException(
+                        "Payment Processing Fees (5000) not found"));
+
+        JournalEntry entry = new JournalEntry();
+
+        entry.setBusinessAccountId(businessAccountId);
+        entry.setEntryNumber("RP-SET-" + settlement.getId());
+        entry.setReferenceType("SETTLEMENT");
+        entry.setReferenceId(settlement.getId());
+
+        entry.setDescription(
+                "Automatic journal posting for Razorpay settlement "
+                        + settlement.getRazorpaySettlementId()
+        );
+
+        entry.setCurrency(currency);
+
+        // Debit bank with net payout
+        JournalLine bankLine = new JournalLine();
+
+        bankLine.setLedgerAccountId(bankAccount.getId());
+        bankLine.setDebitAmount(net);
+        bankLine.setCreditAmount(BigDecimal.ZERO);
+        bankLine.setDescription(
+                "Net Razorpay settlement payout"
+        );
+
+        // Debit fees and tax together as processing expense
+        JournalLine feeLine = new JournalLine();
+
+        feeLine.setLedgerAccountId(feeAccount.getId());
+        feeLine.setDebitAmount(feesAndTax);
+        feeLine.setCreditAmount(BigDecimal.ZERO);
+        feeLine.setDescription(
+                "Razorpay processing fees and tax"
+        );
+
+        // Credit Razorpay clearing
+        JournalLine clearingLine = new JournalLine();
+
+        clearingLine.setLedgerAccountId(clearingAccount.getId());
+        clearingLine.setDebitAmount(BigDecimal.ZERO);
+        clearingLine.setCreditAmount(gross);
+        clearingLine.setDescription(
+                "Clear Razorpay settlement balance"
+        );
+
+        postJournal(
+                entry,
+                List.of(bankLine, feeLine, clearingLine)
         );
     }
 }
