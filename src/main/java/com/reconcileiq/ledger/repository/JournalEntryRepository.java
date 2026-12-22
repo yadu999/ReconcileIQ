@@ -22,4 +22,10 @@ public interface JournalEntryRepository
             UUID businessAccountId,
             String entryNumber
     );
+
+    boolean existsByBusinessAccountIdAndReferenceTypeAndReferenceId(
+            UUID businessAccountId,
+            String referenceType,
+            UUID referenceId
+    );
 }

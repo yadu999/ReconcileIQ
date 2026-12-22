@@ -3,14 +3,18 @@ package com.reconcileiq.reconciliation.service;
 
 import com.reconcileiq.order.entity.CustomerOrder;
 import com.reconcileiq.order.repository.CustomerOrderRepository;
+
 import com.reconcileiq.payment.entity.Payment;
 import com.reconcileiq.payment.entity.PaymentAllocation;
 import com.reconcileiq.payment.repository.PaymentAllocationRepository;
 import com.reconcileiq.payment.repository.PaymentRepository;
+
 import com.reconcileiq.reconciliation.entity.ReconciliationException;
 import com.reconcileiq.reconciliation.entity.ReconciliationRun;
 import com.reconcileiq.reconciliation.repository.ReconciliationExceptionRepository;
 import com.reconcileiq.reconciliation.repository.ReconciliationRunRepository;
+
+import com.reconcileiq.ledger.service.JournalPostingService;
 
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
@@ -30,19 +34,22 @@ public class ReconciliationService {
     private final PaymentAllocationRepository allocationRepository;
     private final ReconciliationRunRepository runRepository;
     private final ReconciliationExceptionRepository exceptionRepository;
+    private final JournalPostingService journalPostingService;
 
     public ReconciliationService(
             PaymentRepository paymentRepository,
             CustomerOrderRepository orderRepository,
             PaymentAllocationRepository allocationRepository,
             ReconciliationRunRepository runRepository,
-            ReconciliationExceptionRepository exceptionRepository) {
+            ReconciliationExceptionRepository exceptionRepository,
+            JournalPostingService journalPostingService) {
 
         this.paymentRepository = paymentRepository;
         this.orderRepository = orderRepository;
         this.allocationRepository = allocationRepository;
         this.runRepository = runRepository;
         this.exceptionRepository = exceptionRepository;
+        this.journalPostingService = journalPostingService;
     }
 
     @Transactional
@@ -53,6 +60,7 @@ public class ReconciliationService {
         run.setRunType("RAZORPAY");
         run.setStatus("RUNNING");
         run.setStartedAt(OffsetDateTime.now());
+
         run = runRepository.saveAndFlush(run);
 
         List<Payment> payments =
@@ -120,6 +128,7 @@ public class ReconciliationService {
         ).orElse(null);
 
         if (order == null) {
+
             createException(
                     payment, null, reconciliationRunId,
                     "UNMATCHED_PAYMENT",
@@ -131,6 +140,7 @@ public class ReconciliationService {
 
         // Check currency before any allocation.
         if (!payment.getCurrency().equalsIgnoreCase(order.getCurrency())) {
+
             createException(
                     payment, order, reconciliationRunId,
                     "CURRENCY_MISMATCH",
@@ -153,14 +163,18 @@ public class ReconciliationService {
             return "REFUND_MISMATCH";
         }
 
-        // A payment already allocated to this order is an idempotent success.
+        // Existing allocation: ensure its journal entry also exists.
         if (allocationRepository.existsByPaymentIdAndOrderId(
                 payment.getId(), order.getId())) {
+
+            journalPostingService.postCapturedPayment(payment);
+
             return null;
         }
 
         // Do not allocate a payment already linked to another order.
         if (!allocationRepository.findByPaymentId(payment.getId()).isEmpty()) {
+
             createException(
                     payment, order, reconciliationRunId,
                     "DUPLICATE_PAYMENT",
@@ -171,6 +185,7 @@ public class ReconciliationService {
         }
 
         BigDecimal paymentAmount = payment.getAmount();
+
         BigDecimal allocatedAmount = allocationRepository.getTotalAllocated(
                 businessAccountId, order.getId());
 
@@ -183,6 +198,7 @@ public class ReconciliationService {
 
         // Do not silently discard overpayments.
         if (paymentAmount.compareTo(remainingAmount) > 0) {
+
             createException(
                     payment, order, reconciliationRunId,
                     "AMOUNT_MISMATCH",
@@ -193,6 +209,7 @@ public class ReconciliationService {
         }
 
         if (paymentAmount.compareTo(BigDecimal.ZERO) <= 0) {
+
             createException(
                     payment, order, reconciliationRunId,
                     "AMOUNT_MISMATCH",
@@ -202,7 +219,9 @@ public class ReconciliationService {
             return "AMOUNT_MISMATCH";
         }
 
+        // Create payment allocation.
         PaymentAllocation allocation = new PaymentAllocation();
+
         allocation.setBusinessAccountId(businessAccountId);
         allocation.setPaymentId(payment.getId());
         allocation.setOrderId(order.getId());
@@ -210,6 +229,7 @@ public class ReconciliationService {
 
         allocationRepository.save(allocation);
 
+        // Update order payment status.
         BigDecimal newAllocatedAmount =
                 allocatedAmount.add(paymentAmount);
 
@@ -220,6 +240,10 @@ public class ReconciliationService {
         }
 
         orderRepository.save(order);
+
+        // Automatically create and post the double-entry journal.
+        // This shares the reconciliation transaction.
+        journalPostingService.postCapturedPayment(payment);
 
         return null;
     }
@@ -265,6 +289,7 @@ public class ReconciliationService {
         exception.setDescription(description);
 
         Map<String, Object> details = new HashMap<>();
+
         details.put("provider", "RAZORPAY");
         details.put("razorpayOrderId", payment.getRazorpayOrderId());
 
