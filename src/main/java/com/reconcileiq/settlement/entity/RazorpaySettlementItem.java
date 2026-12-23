@@ -8,15 +8,7 @@ import java.time.OffsetDateTime;
 import java.util.UUID;
 
 @Entity
-@Table(
-    name = "razorpay_settlement_items",
-    uniqueConstraints = {
-        @UniqueConstraint(
-            name = "uq_settlement_item_payment",
-            columnNames = {"business_account_id", "payment_id"}
-        )
-    }
-)
+@Table(name = "razorpay_settlement_items")
 public class RazorpaySettlementItem {
 
     @Id
@@ -29,9 +21,8 @@ public class RazorpaySettlementItem {
     @Column(name = "settlement_id", nullable = false)
     private UUID settlementId;
 
-    @Column(name = "payment_id", nullable = false)
+    @Column(name = "payment_id")
     private UUID paymentId;
-
 
     @Column(name = "item_type", nullable = false, length = 20)
     private String itemType = "PAYMENT";
@@ -41,7 +32,6 @@ public class RazorpaySettlementItem {
 
     @Column(name = "provider_reference", length = 150)
     private String providerReference;
-
 
     @Column(name = "gross_amount",
             nullable = false, precision = 19, scale = 2)
@@ -94,7 +84,6 @@ public class RazorpaySettlementItem {
         this.paymentId = paymentId;
     }
 
-
     public String getItemType() {
         return itemType;
     }
@@ -118,7 +107,6 @@ public class RazorpaySettlementItem {
     public void setProviderReference(String providerReference) {
         this.providerReference = providerReference;
     }
-
 
     public BigDecimal getGrossAmount() {
         return grossAmount;

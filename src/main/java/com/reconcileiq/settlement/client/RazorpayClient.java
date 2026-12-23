@@ -2,6 +2,9 @@
 package com.reconcileiq.settlement.client;
 
 import com.reconcileiq.settlement.dto.RazorpaySettlementCollectionResponse;
+import com.reconcileiq.settlement.dto.RazorpaySettlementReconCollectionResponse;
+
+import java.time.YearMonth;
 
 import org.springframework.stereotype.Component;
 import org.springframework.web.client.RestClient;
@@ -104,6 +107,95 @@ public class RazorpayClient {
             throw new IllegalStateException(
                     "Unable to retrieve settlements from Razorpay. "
                     + "Check API credentials, permissions and connectivity.",
+                    exception
+            );
+        }
+    }
+
+    public RazorpaySettlementReconCollectionResponse fetchSettlementRecon(
+            int year,
+            int month,
+            Integer day,
+            int count,
+            int skip
+    ) {
+
+        if (year < 2000 || year > 9999) {
+            throw new IllegalArgumentException(
+                    "Year must be between 2000 and 9999."
+            );
+        }
+
+        try {
+            YearMonth requestedMonth = YearMonth.of(year, month);
+
+            if (day != null
+                    && (day < 1 || day > requestedMonth.lengthOfMonth())) {
+                throw new IllegalArgumentException(
+                        "Day is invalid for the requested month and year."
+                );
+            }
+
+        } catch (java.time.DateTimeException exception) {
+            throw new IllegalArgumentException(
+                    "Invalid year or month supplied.",
+                    exception
+            );
+        }
+
+        if (count < 1 || count > 1000) {
+            throw new IllegalArgumentException(
+                    "Reconciliation count must be between 1 and 1000."
+            );
+        }
+
+        if (skip < 0) {
+            throw new IllegalArgumentException(
+                    "Skip cannot be negative."
+            );
+        }
+
+        try {
+            RazorpaySettlementReconCollectionResponse response =
+                    razorpayRestClient.get()
+                            .uri(uriBuilder -> {
+                                uriBuilder
+                                        .path("/v1/settlements/recon/combined")
+                                        .queryParam("year", year)
+                                        .queryParam("month", month)
+                                        .queryParam("count", count)
+                                        .queryParam("skip", skip);
+
+                                if (day != null) {
+                                    uriBuilder.queryParam("day", day);
+                                }
+
+                                return uriBuilder.build();
+                            })
+                            .retrieve()
+                            .body(
+                                    RazorpaySettlementReconCollectionResponse.class
+                            );
+
+            if (response == null) {
+                throw new IllegalStateException(
+                        "Razorpay returned an empty reconciliation response."
+                );
+            }
+
+            if (response.getItems() == null) {
+                throw new IllegalStateException(
+                        "Razorpay reconciliation response contains no items collection."
+                );
+            }
+
+            return response;
+
+        } catch (RestClientException exception) {
+            throw new IllegalStateException(
+                    "Unable to retrieve settlement reconciliation data "
+                    + "from Razorpay. Check API credentials, permissions "
+                    + "and connectivity.",
                     exception
             );
         }
