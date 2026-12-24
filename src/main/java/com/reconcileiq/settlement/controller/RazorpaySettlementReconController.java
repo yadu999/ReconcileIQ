@@ -3,8 +3,11 @@ package com.reconcileiq.settlement.controller;
 
 import com.reconcileiq.account.service.BusinessAccountValidator;
 import com.reconcileiq.reconciliation.entity.ReconciliationRun;
+import com.reconcileiq.settlement.dto.RazorpaySettlementReconRecordResponse;
 import com.reconcileiq.settlement.service.RazorpaySettlementReconIngestionService;
+import com.reconcileiq.settlement.service.RazorpaySettlementReconRecordQueryService;
 
+import org.springframework.data.domain.Page;
 import org.springframework.http.ResponseEntity;
 import org.springframework.web.bind.annotation.*;
 
@@ -17,13 +20,16 @@ import java.util.UUID;
 public class RazorpaySettlementReconController {
 
     private final RazorpaySettlementReconIngestionService ingestionService;
+    private final RazorpaySettlementReconRecordQueryService queryService;
     private final BusinessAccountValidator businessAccountValidator;
 
     public RazorpaySettlementReconController(
             RazorpaySettlementReconIngestionService ingestionService,
+            RazorpaySettlementReconRecordQueryService queryService,
             BusinessAccountValidator businessAccountValidator) {
 
         this.ingestionService = ingestionService;
+        this.queryService = queryService;
         this.businessAccountValidator = businessAccountValidator;
     }
 
@@ -46,6 +52,28 @@ public class RazorpaySettlementReconController {
                         day);
 
         return ResponseEntity.ok(run);
+    }
+
+    @GetMapping("/{businessAccountId}/records")
+    public ResponseEntity<Page<RazorpaySettlementReconRecordResponse>>
+    getSettlementReconRecords(
+            @PathVariable UUID businessAccountId,
+            @RequestParam(required = false) String paymentId,
+            @RequestParam(required = false) String settlementId,
+            @RequestParam(required = false) String entityType,
+            @RequestParam(defaultValue = "0") int page,
+            @RequestParam(defaultValue = "20") int size) {
+
+        Page<RazorpaySettlementReconRecordResponse> records =
+                queryService.searchRecords(
+                        businessAccountId,
+                        paymentId,
+                        settlementId,
+                        entityType,
+                        page,
+                        size);
+
+        return ResponseEntity.ok(records);
     }
 
     private void validateDate(int year, int month, Integer day) {
