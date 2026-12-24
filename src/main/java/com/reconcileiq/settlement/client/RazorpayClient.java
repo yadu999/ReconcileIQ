@@ -17,9 +17,14 @@ public class RazorpayClient {
     private static final long MAX_TIMESTAMP = 4765046400L;
 
     private final RestClient razorpayRestClient;
+    private final RazorpayRetryExecutor retryExecutor;
 
-    public RazorpayClient(RestClient razorpayRestClient) {
+    public RazorpayClient(
+            RestClient razorpayRestClient,
+            RazorpayRetryExecutor retryExecutor) {
+
         this.razorpayRestClient = razorpayRestClient;
+        this.retryExecutor = retryExecutor;
     }
 
     public RazorpaySettlementCollectionResponse fetchSettlements(
@@ -69,8 +74,10 @@ public class RazorpayClient {
             }
         }
 
+        RazorpaySettlementCollectionResponse response;
+
         try {
-            RazorpaySettlementCollectionResponse response =
+            response = retryExecutor.execute(() ->
                     razorpayRestClient.get()
                             .uri(uriBuilder -> {
                                 uriBuilder
@@ -87,21 +94,8 @@ public class RazorpayClient {
                                 return uriBuilder.build();
                             })
                             .retrieve()
-                            .body(RazorpaySettlementCollectionResponse.class);
-
-            if (response == null) {
-                throw new IllegalStateException(
-                        "Razorpay returned an empty settlement response."
-                );
-            }
-
-            if (response.getItems() == null) {
-                throw new IllegalStateException(
-                        "Razorpay returned a settlement response without items."
-                );
-            }
-
-            return response;
+                            .body(RazorpaySettlementCollectionResponse.class)
+            );
 
         } catch (RestClientException exception) {
             throw new IllegalStateException(
@@ -110,6 +104,20 @@ public class RazorpayClient {
                     exception
             );
         }
+
+        if (response == null) {
+            throw new IllegalStateException(
+                    "Razorpay returned an empty settlement response."
+            );
+        }
+
+        if (response.getItems() == null) {
+            throw new IllegalStateException(
+                    "Razorpay returned a settlement response without items."
+            );
+        }
+
+        return response;
     }
 
     public RazorpaySettlementReconCollectionResponse fetchSettlementRecon(
@@ -155,8 +163,10 @@ public class RazorpayClient {
             );
         }
 
+        RazorpaySettlementReconCollectionResponse response;
+
         try {
-            RazorpaySettlementReconCollectionResponse response =
+            response = retryExecutor.execute(() ->
                     razorpayRestClient.get()
                             .uri(uriBuilder -> {
                                 uriBuilder
@@ -175,21 +185,8 @@ public class RazorpayClient {
                             .retrieve()
                             .body(
                                     RazorpaySettlementReconCollectionResponse.class
-                            );
-
-            if (response == null) {
-                throw new IllegalStateException(
-                        "Razorpay returned an empty reconciliation response."
-                );
-            }
-
-            if (response.getItems() == null) {
-                throw new IllegalStateException(
-                        "Razorpay reconciliation response contains no items collection."
-                );
-            }
-
-            return response;
+                            )
+            );
 
         } catch (RestClientException exception) {
             throw new IllegalStateException(
@@ -199,5 +196,19 @@ public class RazorpayClient {
                     exception
             );
         }
+
+        if (response == null) {
+            throw new IllegalStateException(
+                    "Razorpay returned an empty reconciliation response."
+            );
+        }
+
+        if (response.getItems() == null) {
+            throw new IllegalStateException(
+                    "Razorpay reconciliation response contains no items collection."
+            );
+        }
+
+        return response;
     }
 }
