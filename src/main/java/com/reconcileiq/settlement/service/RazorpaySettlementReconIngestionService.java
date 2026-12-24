@@ -3,7 +3,6 @@ package com.reconcileiq.settlement.service;
 
 import com.reconcileiq.reconciliation.entity.ReconciliationRun;
 import com.reconcileiq.reconciliation.service.ReconciliationRunLifecycleService;
-
 import com.reconcileiq.settlement.client.RazorpayClient;
 import com.reconcileiq.settlement.dto.RazorpaySettlementReconCollectionResponse;
 import com.reconcileiq.settlement.dto.RazorpaySettlementReconItem;
@@ -51,12 +50,19 @@ public class RazorpaySettlementReconIngestionService {
                         razorpayClient.fetchSettlementRecon(
                                 year, month, day, PAGE_SIZE, skip);
 
+                validateResponse(response);
+
                 List<RazorpaySettlementReconItem> items =
                         response.getItems();
 
                 if (items.size() > PAGE_SIZE) {
                     throw new IllegalStateException(
-                            "Razorpay returned more records than requested");
+                            "Razorpay returned more records than requested.");
+                }
+
+                if (items.stream().anyMatch(item -> item == null)) {
+                    throw new IllegalStateException(
+                            "Razorpay returned a page containing a null record.");
                 }
 
                 Boolean hasMore = response.getHasMore();
@@ -110,6 +116,20 @@ public class RazorpaySettlementReconIngestionService {
                     "Razorpay settlement reconciliation import failed. "
                     + "Run ID: " + run.getId(),
                     exception);
+        }
+    }
+
+    private void validateResponse(
+            RazorpaySettlementReconCollectionResponse response) {
+
+        if (response == null) {
+            throw new IllegalStateException(
+                    "Razorpay returned a null settlement reconciliation response.");
+        }
+
+        if (response.getItems() == null) {
+            throw new IllegalStateException(
+                    "Razorpay response is missing the items collection.");
         }
     }
 }

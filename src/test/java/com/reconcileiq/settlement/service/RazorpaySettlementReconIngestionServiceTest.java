@@ -1,3 +1,4 @@
+
 package com.reconcileiq.settlement.service;
 
 import com.reconcileiq.reconciliation.entity.ReconciliationRun;
@@ -230,6 +231,77 @@ class RazorpaySettlementReconIngestionServiceTest {
                 .completeImport(any(), any());
     }
 
+    @Test
+    void shouldFailRunWhenProviderReturnsNullResponse() {
+        when(razorpayClient.fetchSettlementRecon(
+                2026, 12, null, 1000, 0))
+                .thenReturn(null);
+
+        assertThrows(
+                IllegalStateException.class,
+                () -> ingestionService.importSettlementRecon(
+                        businessAccountId, 2026, 12, null));
+
+        verifyNoInteractions(pageWriter);
+
+        verify(lifecycleService).failImport(
+                eq(businessAccountId),
+                eq(runId),
+                any(IllegalStateException.class));
+
+        verify(lifecycleService, never())
+                .completeImport(any(), any());
+    }
+
+    @Test
+    void shouldFailRunWhenProviderReturnsNullItemsCollection() {
+        var response = new RazorpaySettlementReconCollectionResponse();
+        response.setItems(null);
+
+        when(razorpayClient.fetchSettlementRecon(
+                2026, 12, null, 1000, 0))
+                .thenReturn(response);
+
+        assertThrows(
+                IllegalStateException.class,
+                () -> ingestionService.importSettlementRecon(
+                        businessAccountId, 2026, 12, null));
+
+        verifyNoInteractions(pageWriter);
+
+        verify(lifecycleService).failImport(
+                eq(businessAccountId),
+                eq(runId),
+                any(IllegalStateException.class));
+
+        verify(lifecycleService, never())
+                .completeImport(any(), any());
+    }
+
+    @Test
+    void shouldFailRunWhenProviderReturnsNullRecord() {
+        List<RazorpaySettlementReconItem> items =
+                new ArrayList<>();
+        items.add(null);
+
+        mockResponse(items, false);
+
+        assertThrows(
+                IllegalStateException.class,
+                () -> ingestionService.importSettlementRecon(
+                        businessAccountId, 2026, 12, null));
+
+        verifyNoInteractions(pageWriter);
+
+        verify(lifecycleService).failImport(
+                eq(businessAccountId),
+                eq(runId),
+                any(IllegalStateException.class));
+
+        verify(lifecycleService, never())
+                .completeImport(any(), any());
+    }
+
     private void mockResponse(
             List<RazorpaySettlementReconItem> items,
             Boolean hasMore) {
@@ -247,5 +319,5 @@ class RazorpaySettlementReconIngestionServiceTest {
         response.setItems(items);
         response.setHasMore(hasMore);
         return response;
-            }
+    }
 }
