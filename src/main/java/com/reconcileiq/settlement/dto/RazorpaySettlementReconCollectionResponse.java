@@ -1,4 +1,3 @@
-
 package com.reconcileiq.settlement.dto;
 
 import com.fasterxml.jackson.annotation.JsonIgnoreProperties;
@@ -11,7 +10,7 @@ public class RazorpaySettlementReconCollectionResponse {
 
     private String entity;
 
-    private int count;
+    private Integer count;
 
     private List<RazorpaySettlementReconItem> items;
 
@@ -29,11 +28,11 @@ public class RazorpaySettlementReconCollectionResponse {
         this.entity = entity;
     }
 
-    public int getCount() {
+    public Integer getCount() {
         return count;
     }
 
-    public void setCount(int count) {
+    public void setCount(Integer count) {
         this.count = count;
     }
 

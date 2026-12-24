@@ -256,6 +256,8 @@ class RazorpaySettlementReconIngestionServiceTest {
     @Test
     void shouldFailRunWhenProviderReturnsNullItemsCollection() {
         var response = new RazorpaySettlementReconCollectionResponse();
+        response.setEntity("collection");
+        response.setCount(0);
         response.setItems(null);
 
         when(razorpayClient.fetchSettlementRecon(
@@ -302,6 +304,118 @@ class RazorpaySettlementReconIngestionServiceTest {
                 .completeImport(any(), any());
     }
 
+    @Test
+    void shouldFailWhenProviderOmitsCount() {
+        var response = response(
+                List.of(mock(RazorpaySettlementReconItem.class)),
+                false);
+
+        response.setCount(null);
+
+        when(razorpayClient.fetchSettlementRecon(
+                2026, 12, null, 1000, 0))
+                .thenReturn(response);
+
+        assertThrows(
+                IllegalStateException.class,
+                () -> ingestionService.importSettlementRecon(
+                        businessAccountId, 2026, 12, null));
+
+        verifyNoInteractions(pageWriter);
+
+        verify(lifecycleService).failImport(
+                eq(businessAccountId),
+                eq(runId),
+                any(IllegalStateException.class));
+
+        verify(lifecycleService, never())
+                .completeImport(any(), any());
+    }
+
+    @Test
+    void shouldFailWhenProviderReturnsNegativeCount() {
+        var response = response(
+                List.of(mock(RazorpaySettlementReconItem.class)),
+                false);
+
+        response.setCount(-1);
+
+        when(razorpayClient.fetchSettlementRecon(
+                2026, 12, null, 1000, 0))
+                .thenReturn(response);
+
+        assertThrows(
+                IllegalStateException.class,
+                () -> ingestionService.importSettlementRecon(
+                        businessAccountId, 2026, 12, null));
+
+        verifyNoInteractions(pageWriter);
+
+        verify(lifecycleService).failImport(
+                eq(businessAccountId),
+                eq(runId),
+                any(IllegalStateException.class));
+
+        verify(lifecycleService, never())
+                .completeImport(any(), any());
+    }
+
+    @Test
+    void shouldFailWhenCountDoesNotMatchItemsSize() {
+        var response = response(
+                List.of(mock(RazorpaySettlementReconItem.class)),
+                false);
+
+        response.setCount(2);
+
+        when(razorpayClient.fetchSettlementRecon(
+                2026, 12, null, 1000, 0))
+                .thenReturn(response);
+
+        assertThrows(
+                IllegalStateException.class,
+                () -> ingestionService.importSettlementRecon(
+                        businessAccountId, 2026, 12, null));
+
+        verifyNoInteractions(pageWriter);
+
+        verify(lifecycleService).failImport(
+                eq(businessAccountId),
+                eq(runId),
+                any(IllegalStateException.class));
+
+        verify(lifecycleService, never())
+                .completeImport(any(), any());
+    }
+
+    @Test
+    void shouldFailWhenProviderReturnsUnexpectedEntity() {
+        var response = response(
+                List.of(mock(RazorpaySettlementReconItem.class)),
+                false);
+
+        response.setEntity("unexpected");
+
+        when(razorpayClient.fetchSettlementRecon(
+                2026, 12, null, 1000, 0))
+                .thenReturn(response);
+
+        assertThrows(
+                IllegalStateException.class,
+                () -> ingestionService.importSettlementRecon(
+                        businessAccountId, 2026, 12, null));
+
+        verifyNoInteractions(pageWriter);
+
+        verify(lifecycleService).failImport(
+                eq(businessAccountId),
+                eq(runId),
+                any(IllegalStateException.class));
+
+        verify(lifecycleService, never())
+                .completeImport(any(), any());
+    }
+
     private void mockResponse(
             List<RazorpaySettlementReconItem> items,
             Boolean hasMore) {
@@ -316,6 +430,8 @@ class RazorpaySettlementReconIngestionServiceTest {
             Boolean hasMore) {
 
         var response = new RazorpaySettlementReconCollectionResponse();
+        response.setEntity("collection");
+        response.setCount(items.size());
         response.setItems(items);
         response.setHasMore(hasMore);
         return response;

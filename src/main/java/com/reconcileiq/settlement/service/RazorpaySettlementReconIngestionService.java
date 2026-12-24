@@ -1,4 +1,3 @@
-
 package com.reconcileiq.settlement.service;
 
 import com.reconcileiq.reconciliation.entity.ReconciliationRun;
@@ -130,6 +129,30 @@ public class RazorpaySettlementReconIngestionService {
         if (response.getItems() == null) {
             throw new IllegalStateException(
                     "Razorpay response is missing the items collection.");
+        }
+
+        if (response.getCount() == null) {
+            throw new IllegalStateException(
+                    "Razorpay response is missing the count field.");
+        }
+
+        if (response.getCount() < 0) {
+            throw new IllegalStateException(
+                    "Razorpay returned a negative record count.");
+        }
+
+        if (response.getCount() != response.getItems().size()) {
+            throw new IllegalStateException(
+                    "Razorpay response count does not match "
+                    + "the number of returned items.");
+        }
+
+        String entity = response.getEntity();
+
+        if (entity != null && !"collection".equals(entity)) {
+            throw new IllegalStateException(
+                    "Razorpay returned an unexpected response entity: "
+                    + entity);
         }
     }
 }
