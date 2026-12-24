@@ -9,18 +9,24 @@ import java.time.format.DateTimeParseException;
 import java.util.function.LongSupplier;
 import java.util.function.Supplier;
 
+
+import io.micrometer.core.instrument.MeterRegistry;
+
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.http.HttpHeaders;
 import org.springframework.stereotype.Component;
 import org.springframework.web.client.ResourceAccessException;
 import org.springframework.web.client.RestClientResponseException;
+import org.springframework.beans.factory.annotation.Autowired;
 
 @Component
 public class RazorpayRetryExecutor {
 
     private static final Logger log =
             LoggerFactory.getLogger(RazorpayRetryExecutor.class);
+
+    private static final String PROVIDER = "razorpay";
 
     private static final int MAX_ATTEMPTS = 4;
 
@@ -32,19 +38,27 @@ public class RazorpayRetryExecutor {
 
     private final Sleeper sleeper;
     private final LongSupplier jitterSource;
+    private final MeterRegistry meterRegistry;
 
-    public RazorpayRetryExecutor() {
-        this(Thread::sleep, () -> java.util.concurrent.ThreadLocalRandom
-                .current()
-                .nextLong(0, 251));
+    @Autowired
+    public RazorpayRetryExecutor(MeterRegistry meterRegistry) {
+        this(
+                Thread::sleep,
+                () -> java.util.concurrent.ThreadLocalRandom
+                        .current()
+                        .nextLong(0, 251),
+                meterRegistry
+        );
     }
 
     RazorpayRetryExecutor(
             Sleeper sleeper,
-            LongSupplier jitterSource) {
+            LongSupplier jitterSource,
+            MeterRegistry meterRegistry) {
 
         this.sleeper = sleeper;
         this.jitterSource = jitterSource;
+        this.meterRegistry = meterRegistry;
     }
 
     public <T> T execute(Supplier<T> operation) {
@@ -63,9 +77,12 @@ public class RazorpayRetryExecutor {
                 }
 
                 if (attempt == MAX_ATTEMPTS) {
+
+                    recordExhausted("http", String.valueOf(status));
+
                     log.error(
                             "Razorpay request failed after {} attempts. "
-                            + "HTTP status: {}.",
+                                    + "HTTP status: {}.",
                             MAX_ATTEMPTS,
                             status
                     );
@@ -73,11 +90,13 @@ public class RazorpayRetryExecutor {
                     throw exception;
                 }
 
+                recordRetry("http", String.valueOf(status));
+
                 long delay = calculateDelay(attempt, exception);
 
                 log.warn(
                         "Razorpay request encountered retryable HTTP "
-                        + "status {}. Attempt {}/{}. Retrying in {} ms.",
+                                + "status {}. Attempt {}/{}. Retrying in {} ms.",
                         status,
                         attempt,
                         MAX_ATTEMPTS,
@@ -89,10 +108,13 @@ public class RazorpayRetryExecutor {
             } catch (ResourceAccessException exception) {
 
                 if (attempt == MAX_ATTEMPTS) {
+
+                    recordExhausted("network", "none");
+
                     log.error(
                             "Razorpay request failed after {} attempts "
-                            + "because of a resource-access failure. "
-                            + "Exception type: {}.",
+                                    + "because of a resource-access failure. "
+                                    + "Exception type: {}.",
                             MAX_ATTEMPTS,
                             exception.getClass().getSimpleName()
                     );
@@ -100,11 +122,13 @@ public class RazorpayRetryExecutor {
                     throw exception;
                 }
 
+                recordRetry("network", "none");
+
                 long delay = calculateDelay(attempt, null);
 
                 log.warn(
                         "Razorpay request encountered a resource-access "
-                        + "failure. Attempt {}/{}. Retrying in {} ms.",
+                                + "failure. Attempt {}/{}. Retrying in {} ms.",
                         attempt,
                         MAX_ATTEMPTS,
                         delay
@@ -116,6 +140,35 @@ public class RazorpayRetryExecutor {
 
         throw new IllegalStateException(
                 "Razorpay retry execution ended unexpectedly.");
+    }
+
+    private void recordRetry(String reason, String status) {
+
+        meterRegistry.counter(
+                "reconcileiq.provider.retries",
+                "provider", PROVIDER,
+                "reason", reason,
+                "status", status
+        ).increment();
+
+        String metricName = reason.equals("http")
+                ? "reconcileiq.provider.retry.http"
+                : "reconcileiq.provider.retry.network";
+
+        meterRegistry.counter(
+                metricName,
+                "provider", PROVIDER
+        ).increment();
+    }
+
+    private void recordExhausted(String reason, String status) {
+
+        meterRegistry.counter(
+                "reconcileiq.provider.retry.exhausted",
+                "provider", PROVIDER,
+                "reason", reason,
+                "status", status
+        ).increment();
     }
 
     private boolean isRetryableStatus(

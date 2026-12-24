@@ -11,6 +11,8 @@ import java.util.ArrayList;
 import java.util.List;
 import java.util.concurrent.atomic.AtomicInteger;
 
+import io.micrometer.core.instrument.simple.SimpleMeterRegistry;
+
 import org.junit.jupiter.api.Test;
 import org.springframework.http.HttpHeaders;
 import org.springframework.http.HttpStatus;
@@ -25,7 +27,8 @@ class RazorpayRetryExecutorTest {
 
         return new RazorpayRetryExecutor(
                 recordedDelays::add,
-                () -> 0
+                () -> 0,
+                new SimpleMeterRegistry()
         );
     }
 
@@ -214,7 +217,9 @@ class RazorpayRetryExecutorTest {
         RazorpayRetryExecutor executor =
                 new RazorpayRetryExecutor(
                         delays::add,
-                        () -> 200);
+                        () -> 200,
+                        new SimpleMeterRegistry()
+                );
 
         String result = executor.execute(() -> {
 
@@ -228,5 +233,80 @@ class RazorpayRetryExecutorTest {
 
         assertEquals("success", result);
         assertEquals(List.of(700L, 1200L), delays);
+    }
+
+    @Test
+    void recordsRetryAndHttpMetrics() {
+
+        List<Long> delays = new ArrayList<>();
+        AtomicInteger attempts = new AtomicInteger();
+
+        SimpleMeterRegistry registry = new SimpleMeterRegistry();
+
+        RazorpayRetryExecutor executor =
+                new RazorpayRetryExecutor(
+                        delays::add,
+                        () -> 0,
+                        registry
+                );
+
+        executor.execute(() -> {
+
+            if (attempts.incrementAndGet() == 1) {
+                throw new HttpServerErrorException(
+                        HttpStatus.SERVICE_UNAVAILABLE);
+            }
+
+            return "success";
+        });
+
+        assertEquals(
+                1.0,
+                registry.counter(
+                        "reconcileiq.provider.retries",
+                        "provider", "razorpay",
+                        "reason", "http",
+                        "status", "503"
+                ).count()
+        );
+
+        assertEquals(
+                1.0,
+                registry.counter(
+                        "reconcileiq.provider.retry.http",
+                        "provider", "razorpay"
+                ).count()
+        );
+    }
+
+    @Test
+    void recordsExhaustedRetryMetric() {
+
+        SimpleMeterRegistry registry = new SimpleMeterRegistry();
+
+        RazorpayRetryExecutor executor =
+                new RazorpayRetryExecutor(
+                        milliseconds -> {},
+                        () -> 0,
+                        registry
+                );
+
+        assertThrows(
+                HttpServerErrorException.class,
+                () -> executor.execute(() -> {
+                    throw new HttpServerErrorException(
+                            HttpStatus.SERVICE_UNAVAILABLE);
+                })
+        );
+
+        assertEquals(
+                1.0,
+                registry.counter(
+                        "reconcileiq.provider.retry.exhausted",
+                        "provider", "razorpay",
+                        "reason", "http",
+                        "status", "503"
+                ).count()
+        );
     }
 }
