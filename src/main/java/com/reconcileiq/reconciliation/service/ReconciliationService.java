@@ -257,14 +257,14 @@ public class ReconciliationService {
             BigDecimal actualAmount,
             String description) {
 
-        // Prevent duplicate OPEN exceptions for the same payment and type.
+        // Prevent duplicate active exceptions for the same payment and type.
         boolean alreadyExists =
                 exceptionRepository
-                        .existsByBusinessAccountIdAndPaymentIdAndExceptionTypeAndStatus(
+                        .existsByBusinessAccountIdAndPaymentIdAndExceptionTypeAndStatusIn(
                                 payment.getBusinessAccountId(),
                                 payment.getId(),
                                 exceptionType,
-                                "OPEN"
+                                List.of("OPEN", "INVESTIGATING")
                         );
 
         if (alreadyExists) {

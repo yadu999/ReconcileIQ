@@ -6,6 +6,8 @@ import com.reconcileiq.reconciliation.repository.ReconciliationRunRepository;
 
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
+import org.springframework.transaction.support.TransactionSynchronization;
+import org.springframework.transaction.support.TransactionSynchronizationManager;
 
 import java.time.OffsetDateTime;
 import java.time.ZoneOffset;
@@ -17,10 +19,13 @@ import java.util.UUID;
 public class ReconciliationRunLifecycleService {
 
     private final ReconciliationRunRepository runRepository;
+    private final ReconciliationMetricsService metricsService;
 
     public ReconciliationRunLifecycleService(
-            ReconciliationRunRepository runRepository) {
+            ReconciliationRunRepository runRepository,
+            ReconciliationMetricsService metricsService) {
         this.runRepository = runRepository;
+        this.metricsService = metricsService;
     }
 
     @Transactional
@@ -70,7 +75,22 @@ public class ReconciliationRunLifecycleService {
 
         run.getSummary().put("result", "SUCCESS");
 
-        return runRepository.save(run);
+        ReconciliationRun savedRun = runRepository.save(run);
+
+        String runType = run.getRunType();
+        OffsetDateTime startedAt = run.getStartedAt();
+        OffsetDateTime completedAt = run.getCompletedAt();
+        int totalRecords = run.getTotalRecords() == null
+                ? 0 : run.getTotalRecords();
+
+        afterCommit(() -> metricsService.recordCompleted(
+                runType,
+                startedAt,
+                completedAt,
+                totalRecords
+        ));
+
+        return savedRun;
     }
 
     @Transactional
@@ -103,6 +123,27 @@ public class ReconciliationRunLifecycleService {
         summary.put("errorMessage", safeMessage(exception));
 
         runRepository.save(run);
+
+        String runType = run.getRunType();
+
+        afterCommit(() -> metricsService.recordFailed(runType));
+    }
+
+    private void afterCommit(Runnable action) {
+
+        if (!TransactionSynchronizationManager.isSynchronizationActive()) {
+            throw new IllegalStateException(
+                    "Transaction synchronization is not active");
+        }
+
+        TransactionSynchronizationManager.registerSynchronization(
+                new TransactionSynchronization() {
+                    @Override
+                    public void afterCommit() {
+                        action.run();
+                    }
+                }
+        );
     }
 
     private ReconciliationRun getRunningRun(

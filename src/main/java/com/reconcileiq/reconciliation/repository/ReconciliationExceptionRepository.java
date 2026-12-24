@@ -32,10 +32,10 @@ public interface ReconciliationExceptionRepository
             UUID id,
             UUID businessAccountId);
 
-    boolean existsByBusinessAccountIdAndPaymentIdAndExceptionTypeAndStatus(
+    boolean existsByBusinessAccountIdAndPaymentIdAndExceptionTypeAndStatusIn(
             UUID businessAccountId,
             UUID paymentId,
             String exceptionType,
-            String status
+            List<String> statuses
     );
 }
