@@ -9,6 +9,8 @@ import java.time.format.DateTimeParseException;
 import java.util.function.LongSupplier;
 import java.util.function.Supplier;
 
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
 import org.springframework.http.HttpHeaders;
 import org.springframework.stereotype.Component;
 import org.springframework.web.client.ResourceAccessException;
@@ -16,6 +18,9 @@ import org.springframework.web.client.RestClientResponseException;
 
 @Component
 public class RazorpayRetryExecutor {
+
+    private static final Logger log =
+            LoggerFactory.getLogger(RazorpayRetryExecutor.class);
 
     private static final int MAX_ATTEMPTS = 4;
 
@@ -51,22 +56,59 @@ public class RazorpayRetryExecutor {
 
             } catch (RestClientResponseException exception) {
 
-                if (!isRetryableStatus(exception)
-                        || attempt == MAX_ATTEMPTS) {
+                int status = exception.getStatusCode().value();
+
+                if (!isRetryableStatus(exception)) {
+                    throw exception;
+                }
+
+                if (attempt == MAX_ATTEMPTS) {
+                    log.error(
+                            "Razorpay request failed after {} attempts. "
+                            + "HTTP status: {}.",
+                            MAX_ATTEMPTS,
+                            status
+                    );
+
                     throw exception;
                 }
 
                 long delay = calculateDelay(attempt, exception);
+
+                log.warn(
+                        "Razorpay request encountered retryable HTTP "
+                        + "status {}. Attempt {}/{}. Retrying in {} ms.",
+                        status,
+                        attempt,
+                        MAX_ATTEMPTS,
+                        delay
+                );
 
                 sleep(delay);
 
             } catch (ResourceAccessException exception) {
 
                 if (attempt == MAX_ATTEMPTS) {
+                    log.error(
+                            "Razorpay request failed after {} attempts "
+                            + "because of a resource-access failure. "
+                            + "Exception type: {}.",
+                            MAX_ATTEMPTS,
+                            exception.getClass().getSimpleName()
+                    );
+
                     throw exception;
                 }
 
                 long delay = calculateDelay(attempt, null);
+
+                log.warn(
+                        "Razorpay request encountered a resource-access "
+                        + "failure. Attempt {}/{}. Retrying in {} ms.",
+                        attempt,
+                        MAX_ATTEMPTS,
+                        delay
+                );
 
                 sleep(delay);
             }
