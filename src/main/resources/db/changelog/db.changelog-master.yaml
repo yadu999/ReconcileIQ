@@ -26,3 +26,6 @@ databaseChangeLog:
 
   - include:
       file: db/changelog/changes/009-create-razorpay-recon-records.sql
+
+  - include:
+      file: db/changelog/changes/010-enforce-active-exception-uniqueness.sql
