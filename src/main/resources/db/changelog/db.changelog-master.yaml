@@ -29,3 +29,6 @@ databaseChangeLog:
 
   - include:
       file: db/changelog/changes/010-enforce-active-exception-uniqueness.sql
+
+  - include:
+      file: db/changelog/changes/011-enforce-single-allocation-per-payment.sql
