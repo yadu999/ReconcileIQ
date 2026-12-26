@@ -106,7 +106,19 @@ public class ReconciliationService {
             Payment payment,
             UUID reconciliationRunId) {
 
+        UUID originalPaymentId = payment.getId();
         UUID businessAccountId = payment.getBusinessAccountId();
+
+        // Lock the payment first to serialize concurrent reconciliation.
+        payment = paymentRepository.findForUpdate(
+                businessAccountId,
+                originalPaymentId
+        ).orElseThrow(() ->
+                new IllegalStateException(
+                        "Payment disappeared during reconciliation: "
+                                + originalPaymentId
+                )
+        );
 
         // A payment without a Razorpay order ID cannot be matched.
         if (payment.getRazorpayOrderId() == null

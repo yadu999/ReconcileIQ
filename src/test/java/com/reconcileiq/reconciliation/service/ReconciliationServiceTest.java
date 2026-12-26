@@ -21,6 +21,7 @@ import org.mockito.junit.jupiter.MockitoExtension;
 
 import java.math.BigDecimal;
 import java.util.List;
+import java.util.Optional;
 import java.util.UUID;
 
 import static org.junit.jupiter.api.Assertions.assertSame;
@@ -84,6 +85,10 @@ class ReconciliationServiceTest {
         when(paymentRepository.findByBusinessAccountIdAndStatus(
                 businessAccountId, "CAPTURED"))
                 .thenReturn(List.of(payment));
+
+        // Return the payment after acquiring its pessimistic lock.
+        when(paymentRepository.findForUpdate(businessAccountId, paymentId))
+                .thenReturn(Optional.of(payment));
     }
 
     @Test
@@ -102,6 +107,10 @@ class ReconciliationServiceTest {
                 reconciliationService.reconcileRazorpay(businessAccountId);
 
         assertSame(run, result);
+
+        // Verify that the payment lock was acquired.
+        verify(paymentRepository, times(1))
+                .findForUpdate(businessAccountId, paymentId);
 
         verify(exceptionRepository, times(1))
                 .existsByBusinessAccountIdAndPaymentIdAndExceptionTypeAndStatusIn(
@@ -131,6 +140,10 @@ class ReconciliationServiceTest {
                 reconciliationService.reconcileRazorpay(businessAccountId);
 
         assertSame(run, result);
+
+        // Verify that the payment lock was acquired.
+        verify(paymentRepository, times(1))
+                .findForUpdate(businessAccountId, paymentId);
 
         verify(exceptionRepository, times(1))
                 .save(any(ReconciliationException.class));
