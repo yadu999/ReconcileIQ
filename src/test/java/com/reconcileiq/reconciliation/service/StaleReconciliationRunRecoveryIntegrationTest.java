@@ -33,6 +33,7 @@ class StaleReconciliationRunRecoveryIntegrationTest {
 
         UUID staleRunId = UUID.randomUUID();
         UUID recentRunId = UUID.randomUUID();
+        UUID activeHeartbeatRunId = UUID.randomUUID();
         UUID completedRunId = UUID.randomUUID();
 
         try {
@@ -40,19 +41,30 @@ class StaleReconciliationRunRecoveryIntegrationTest {
 
             OffsetDateTime now = OffsetDateTime.now();
 
-            // This run is older than the 30-minute timeout.
+            // Old run with an old heartbeat: must be recovered.
             createRun(
                     staleRunId,
                     businessAccountId,
                     "RUNNING",
+                    now.minusHours(2),
                     now.minusHours(2)
             );
 
-            // This run is recent and must not be recovered.
+            // Recent run with a recent heartbeat: must remain active.
             createRun(
                     recentRunId,
                     businessAccountId,
                     "RUNNING",
+                    now.minusMinutes(5),
+                    now.minusMinutes(5)
+            );
+
+            // Old run with a fresh heartbeat: must remain active.
+            createRun(
+                    activeHeartbeatRunId,
+                    businessAccountId,
+                    "RUNNING",
+                    now.minusHours(2),
                     now.minusMinutes(5)
             );
 
@@ -61,24 +73,31 @@ class StaleReconciliationRunRecoveryIntegrationTest {
                     completedRunId,
                     businessAccountId,
                     "COMPLETED",
+                    now.minusHours(2),
                     now.minusHours(2)
             );
 
             recoveryService.recoverStaleRuns();
 
-            // Verify stale run was recovered.
+            // Old heartbeat should cause recovery.
             assertEquals(
                     "FAILED",
                     getRunStatus(staleRunId)
             );
 
-            // Verify recent run remains active.
+            // Recent run should remain active.
             assertEquals(
                     "RUNNING",
                     getRunStatus(recentRunId)
             );
 
-            // Verify completed run remains unchanged.
+            // Fresh heartbeat should protect an old run.
+            assertEquals(
+                    "RUNNING",
+                    getRunStatus(activeHeartbeatRunId)
+            );
+
+            // Completed run should remain unchanged.
             assertEquals(
                     "COMPLETED",
                     getRunStatus(completedRunId)
@@ -139,19 +158,22 @@ class StaleReconciliationRunRecoveryIntegrationTest {
             UUID runId,
             UUID businessAccountId,
             String status,
-            OffsetDateTime startedAt) {
+            OffsetDateTime startedAt,
+            OffsetDateTime heartbeatAt) {
 
         jdbcTemplate.update("""
                 INSERT INTO reconciliation_runs
                     (id, business_account_id, run_type, status,
-                     started_at, total_records, matched_records,
+                     started_at, last_heartbeat_at,
+                     total_records, matched_records,
                      unmatched_records, summary)
-                VALUES (?, ?, 'RAZORPAY', ?, ?, 0, 0, 0, '{}'::jsonb)
+                VALUES (?, ?, 'RAZORPAY', ?, ?, ?, 0, 0, 0, '{}'::jsonb)
                 """,
                 runId,
                 businessAccountId,
                 status,
-                Timestamp.from(startedAt.toInstant())
+                Timestamp.from(startedAt.toInstant()),
+                Timestamp.from(heartbeatAt.toInstant())
         );
     }
 

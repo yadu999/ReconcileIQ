@@ -28,12 +28,21 @@ public class ReconciliationRunService {
 
         ReconciliationRun run = new ReconciliationRun();
 
+        OffsetDateTime now = OffsetDateTime.now();
+
         run.setBusinessAccountId(businessAccountId);
         run.setRunType("RAZORPAY");
         run.setStatus("RUNNING");
-        run.setStartedAt(OffsetDateTime.now());
+        run.setStartedAt(now);
+        run.setLastHeartbeatAt(now);
 
         return runRepository.saveAndFlush(run);
+    }
+
+    @Transactional(propagation = Propagation.REQUIRES_NEW)
+    public void heartbeat(UUID businessAccountId, UUID runId) {
+
+        runRepository.updateHeartbeat(businessAccountId, runId);
     }
 
     @Transactional(propagation = Propagation.REQUIRES_NEW)

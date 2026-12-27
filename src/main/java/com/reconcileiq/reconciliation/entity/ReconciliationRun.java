@@ -30,6 +30,9 @@ public class ReconciliationRun {
     @Column(name = "started_at")
     private OffsetDateTime startedAt;
 
+    @Column(name = "last_heartbeat_at")
+    private OffsetDateTime lastHeartbeatAt;
+
     @Column(name = "completed_at")
     private OffsetDateTime completedAt;
 
@@ -89,6 +92,14 @@ public class ReconciliationRun {
         this.startedAt = startedAt;
     }
 
+    public OffsetDateTime getLastHeartbeatAt() {
+        return lastHeartbeatAt;
+    }
+
+    public void setLastHeartbeatAt(OffsetDateTime lastHeartbeatAt) {
+        this.lastHeartbeatAt = lastHeartbeatAt;
+    }
+
     public OffsetDateTime getCompletedAt() {
         return completedAt;
     }
@@ -133,4 +144,3 @@ public class ReconciliationRun {
         return createdAt;
     }
 }
-

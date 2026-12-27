@@ -7,11 +7,11 @@ import jakarta.persistence.LockModeType;
 
 import org.springframework.data.jpa.repository.JpaRepository;
 import org.springframework.data.jpa.repository.Lock;
+import org.springframework.data.jpa.repository.Modifying;
 import org.springframework.data.jpa.repository.Query;
 import org.springframework.data.repository.query.Param;
-import org.springframework.data.jpa.repository.Modifying;
-import java.time.OffsetDateTime;
 
+import java.time.OffsetDateTime;
 import java.util.List;
 import java.util.Optional;
 import java.util.UUID;
@@ -37,6 +37,17 @@ public interface ReconciliationRunRepository
             @Param("businessAccountId") UUID businessAccountId,
             @Param("runId") UUID runId);
 
+    @Modifying
+    @Query(value = """
+            UPDATE reconciliation_runs
+            SET last_heartbeat_at = CURRENT_TIMESTAMP
+            WHERE business_account_id = :businessAccountId
+              AND id = :runId
+              AND status = 'RUNNING'
+            """, nativeQuery = true)
+    int updateHeartbeat(
+            @Param("businessAccountId") UUID businessAccountId,
+            @Param("runId") UUID runId);
 
     @Modifying
     @Query(value = """
@@ -50,10 +61,12 @@ public interface ReconciliationRunRepository
                         'recoveredAt', CURRENT_TIMESTAMP
                     )
             WHERE status = 'RUNNING'
-              AND COALESCE(started_at, created_at) < :cutoff
+              AND COALESCE(
+                    last_heartbeat_at,
+                    started_at,
+                    created_at
+                  ) < :cutoff
             """, nativeQuery = true)
     int recoverStaleRuns(
-            @Param("cutoff") OffsetDateTime cutoff
-    );
-
+            @Param("cutoff") OffsetDateTime cutoff);
 }

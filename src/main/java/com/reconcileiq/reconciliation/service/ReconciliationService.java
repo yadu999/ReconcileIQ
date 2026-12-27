@@ -31,7 +31,6 @@ public class ReconciliationService {
 
     public ReconciliationRun reconcileRazorpay(UUID businessAccountId) {
 
-        // Create the run in an independently committed transaction.
         ReconciliationRun run =
                 runService.createRun(businessAccountId);
 
@@ -68,6 +67,9 @@ public class ReconciliationService {
                             Integer::sum
                     );
                 }
+
+                // Refresh heartbeat after each processed payment.
+                runService.heartbeat(businessAccountId, runId);
             }
 
             return runService.completeRun(
@@ -87,7 +89,6 @@ public class ReconciliationService {
                 errorMessage = exception.getClass().getSimpleName();
             }
 
-            // Persist FAILED independently of the failed payment transaction.
             runService.failRun(
                     businessAccountId,
                     runId,
