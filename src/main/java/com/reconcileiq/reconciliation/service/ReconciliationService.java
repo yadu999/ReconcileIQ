@@ -39,15 +39,24 @@ public class ReconciliationService {
         int matched = 0;
         int unmatched = 0;
 
+        List<Payment> payments = List.of();
+
         Map<String, Integer> exceptionCounts = new HashMap<>();
 
-        List<Payment> payments =
-                paymentRepository.findByBusinessAccountIdAndStatus(
-                        businessAccountId,
-                        "CAPTURED"
-                );
-
         try {
+
+            payments =
+                    paymentRepository.findByBusinessAccountIdAndStatus(
+                            businessAccountId,
+                            "CAPTURED"
+                    );
+
+            // Initialize total count before processing begins.
+            runService.initializeProgress(
+                    businessAccountId,
+                    runId,
+                    payments.size()
+            );
 
             for (Payment payment : payments) {
 
@@ -57,10 +66,13 @@ public class ReconciliationService {
                         runId
                 );
 
-                if (exceptionType == null) {
+                boolean isMatched = exceptionType == null;
+
+                if (isMatched) {
                     matched++;
                 } else {
                     unmatched++;
+
                     exceptionCounts.merge(
                             exceptionType,
                             1,
@@ -68,8 +80,12 @@ public class ReconciliationService {
                     );
                 }
 
-                // Refresh heartbeat after each processed payment.
-                runService.heartbeat(businessAccountId, runId);
+                // Persist progress and heartbeat after payment commits.
+                runService.recordProcessedPayment(
+                        businessAccountId,
+                        runId,
+                        isMatched
+                );
             }
 
             return runService.completeRun(

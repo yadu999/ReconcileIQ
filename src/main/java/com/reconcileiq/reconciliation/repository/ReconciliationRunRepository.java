@@ -52,6 +52,35 @@ public interface ReconciliationRunRepository
     @Modifying
     @Query(value = """
             UPDATE reconciliation_runs
+            SET total_records = :total
+            WHERE business_account_id = :businessAccountId
+              AND id = :runId
+              AND status = 'RUNNING'
+            """, nativeQuery = true)
+    int initializeProgress(
+            @Param("businessAccountId") UUID businessAccountId,
+            @Param("runId") UUID runId,
+            @Param("total") int total);
+
+    @Modifying
+    @Query(value = """
+            UPDATE reconciliation_runs
+            SET matched_records = matched_records + :matchedIncrement,
+                unmatched_records = unmatched_records + :unmatchedIncrement,
+                last_heartbeat_at = CURRENT_TIMESTAMP
+            WHERE business_account_id = :businessAccountId
+              AND id = :runId
+              AND status = 'RUNNING'
+            """, nativeQuery = true)
+    int recordProcessedPayment(
+            @Param("businessAccountId") UUID businessAccountId,
+            @Param("runId") UUID runId,
+            @Param("matchedIncrement") int matchedIncrement,
+            @Param("unmatchedIncrement") int unmatchedIncrement);
+
+    @Modifying
+    @Query(value = """
+            UPDATE reconciliation_runs
             SET status = 'FAILED',
                 completed_at = CURRENT_TIMESTAMP,
                 summary = COALESCE(summary, '{}'::jsonb)

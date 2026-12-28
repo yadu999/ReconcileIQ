@@ -40,6 +40,36 @@ public class ReconciliationRunService {
     }
 
     @Transactional(propagation = Propagation.REQUIRES_NEW)
+    public void initializeProgress(
+            UUID businessAccountId,
+            UUID runId,
+            int total) {
+
+        runRepository.initializeProgress(
+                businessAccountId,
+                runId,
+                total
+        );
+    }
+
+    @Transactional(propagation = Propagation.REQUIRES_NEW)
+    public void recordProcessedPayment(
+            UUID businessAccountId,
+            UUID runId,
+            boolean matched) {
+
+        int matchedIncrement = matched ? 1 : 0;
+        int unmatchedIncrement = matched ? 0 : 1;
+
+        runRepository.recordProcessedPayment(
+                businessAccountId,
+                runId,
+                matchedIncrement,
+                unmatchedIncrement
+        );
+    }
+
+    @Transactional(propagation = Propagation.REQUIRES_NEW)
     public void heartbeat(UUID businessAccountId, UUID runId) {
 
         runRepository.updateHeartbeat(businessAccountId, runId);
