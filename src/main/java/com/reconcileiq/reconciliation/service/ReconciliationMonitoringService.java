@@ -106,13 +106,31 @@ public class ReconciliationMonitoringService {
         return response;
     }
 
+    // Existing method: preserves compatibility with current callers.
     public ReconciliationRunSummaryResponse getRunSummary(
             UUID businessAccountId) {
+        return getRunSummary(businessAccountId, null);
+    }
 
-        List<ReconciliationRun> runs =
-                runRepository.findByBusinessAccountIdOrderByCreatedAtDesc(
-                        businessAccountId
-                );
+    // New method: optionally filters summary by run type.
+    public ReconciliationRunSummaryResponse getRunSummary(
+            UUID businessAccountId,
+            String runType) {
+
+        List<ReconciliationRun> runs;
+
+        if (runType == null || runType.isBlank()) {
+            runs = runRepository
+                    .findByBusinessAccountIdOrderByCreatedAtDesc(
+                            businessAccountId
+                    );
+        } else {
+            runs = runRepository
+                    .findByBusinessAccountIdAndRunTypeOrderByCreatedAtDesc(
+                            businessAccountId,
+                            runType.trim().toUpperCase()
+                    );
+        }
 
         long totalRuns = runs.size();
         long runningRuns = 0;
