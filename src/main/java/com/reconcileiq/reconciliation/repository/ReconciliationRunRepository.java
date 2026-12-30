@@ -41,6 +41,13 @@ public interface ReconciliationRunRepository
             String runType,
             Pageable pageable);
 
+    /**
+     * Retrieves paginated reconciliation runs with optional filters:
+     * run type, status, start date and end date.
+     *
+     * The end date is exclusive because the controller converts
+     * the requested end date to midnight of the following day.
+     */
     @Query(
         value = """
             SELECT *
@@ -49,6 +56,10 @@ public interface ReconciliationRunRepository
               AND (
                   CAST(:runType AS VARCHAR) IS NULL
                   OR r.run_type = CAST(:runType AS VARCHAR)
+              )
+              AND (
+                  CAST(:status AS VARCHAR) IS NULL
+                  OR r.status = CAST(:status AS VARCHAR)
               )
               AND (
                   CAST(:fromDate AS TIMESTAMPTZ) IS NULL
@@ -69,6 +80,10 @@ public interface ReconciliationRunRepository
                   OR r.run_type = CAST(:runType AS VARCHAR)
               )
               AND (
+                  CAST(:status AS VARCHAR) IS NULL
+                  OR r.status = CAST(:status AS VARCHAR)
+              )
+              AND (
                   CAST(:fromDate AS TIMESTAMPTZ) IS NULL
                   OR r.created_at >= CAST(:fromDate AS TIMESTAMPTZ)
               )
@@ -82,6 +97,7 @@ public interface ReconciliationRunRepository
     Page<ReconciliationRun> findFilteredRuns(
             @Param("businessAccountId") UUID businessAccountId,
             @Param("runType") String runType,
+            @Param("status") String status,
             @Param("fromDate") OffsetDateTime fromDate,
             @Param("toDate") OffsetDateTime toDate,
             Pageable pageable);
