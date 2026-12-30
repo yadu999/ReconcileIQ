@@ -23,6 +23,7 @@ public interface ReconciliationRunRepository
 
     List<ReconciliationRun> findByBusinessAccountIdOrderByCreatedAtDesc(
             UUID businessAccountId);
+
     List<ReconciliationRun> findByBusinessAccountIdAndRunTypeOrderByCreatedAtDesc(
             UUID businessAccountId,
             String runType);
@@ -38,6 +39,51 @@ public interface ReconciliationRunRepository
     Page<ReconciliationRun> findByBusinessAccountIdAndRunType(
             UUID businessAccountId,
             String runType,
+            Pageable pageable);
+
+    @Query(
+        value = """
+            SELECT *
+            FROM reconciliation_runs r
+            WHERE r.business_account_id = :businessAccountId
+              AND (
+                  CAST(:runType AS VARCHAR) IS NULL
+                  OR r.run_type = CAST(:runType AS VARCHAR)
+              )
+              AND (
+                  CAST(:fromDate AS TIMESTAMPTZ) IS NULL
+                  OR r.created_at >= CAST(:fromDate AS TIMESTAMPTZ)
+              )
+              AND (
+                  CAST(:toDate AS TIMESTAMPTZ) IS NULL
+                  OR r.created_at < CAST(:toDate AS TIMESTAMPTZ)
+              )
+            ORDER BY r.created_at DESC
+            """,
+        countQuery = """
+            SELECT COUNT(*)
+            FROM reconciliation_runs r
+            WHERE r.business_account_id = :businessAccountId
+              AND (
+                  CAST(:runType AS VARCHAR) IS NULL
+                  OR r.run_type = CAST(:runType AS VARCHAR)
+              )
+              AND (
+                  CAST(:fromDate AS TIMESTAMPTZ) IS NULL
+                  OR r.created_at >= CAST(:fromDate AS TIMESTAMPTZ)
+              )
+              AND (
+                  CAST(:toDate AS TIMESTAMPTZ) IS NULL
+                  OR r.created_at < CAST(:toDate AS TIMESTAMPTZ)
+              )
+            """,
+        nativeQuery = true
+    )
+    Page<ReconciliationRun> findFilteredRuns(
+            @Param("businessAccountId") UUID businessAccountId,
+            @Param("runType") String runType,
+            @Param("fromDate") OffsetDateTime fromDate,
+            @Param("toDate") OffsetDateTime toDate,
             Pageable pageable);
 
     @Lock(LockModeType.PESSIMISTIC_WRITE)

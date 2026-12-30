@@ -8,15 +8,22 @@ import com.reconcileiq.reconciliation.entity.ReconciliationRun;
 import com.reconcileiq.reconciliation.repository.ReconciliationRunRepository;
 import com.reconcileiq.reconciliation.service.ReconciliationMonitoringService;
 import com.reconcileiq.reconciliation.service.ReconciliationService;
+
 import org.springframework.data.domain.Page;
 import org.springframework.data.domain.PageRequest;
 import org.springframework.data.domain.Pageable;
 import org.springframework.data.domain.Sort;
+import org.springframework.http.HttpStatus;
+import org.springframework.web.server.ResponseStatusException;
 
 import org.springframework.http.ResponseEntity;
 import org.springframework.web.bind.annotation.*;
 
+import java.time.LocalDate;
+import java.time.OffsetDateTime;
+import java.time.ZoneOffset;
 import java.util.List;
+import java.util.Locale;
 import java.util.UUID;
 
 @RestController
@@ -48,7 +55,7 @@ public class ReconciliationController {
         return ResponseEntity.ok(run);
     }
 
-    // Get reconciliation run history
+    // Get complete reconciliation run history
     @GetMapping("/runs/{businessAccountId}")
     public ResponseEntity<List<ReconciliationRun>> getRuns(
             @PathVariable UUID businessAccountId) {
@@ -60,47 +67,65 @@ public class ReconciliationController {
         );
     }
 
-    // Get paginated reconciliation history with optional run-type filtering
-@GetMapping("/runs/{businessAccountId}/page")
-public ResponseEntity<Page<ReconciliationRun>> getPaginatedRuns(
-        @PathVariable UUID businessAccountId,
-        @RequestParam(defaultValue = "0") int page,
-        @RequestParam(defaultValue = "10") int size,
-        @RequestParam(required = false) String runType) {
+    // Get paginated reconciliation history with optional filters
+    @GetMapping("/runs/{businessAccountId}/page")
+    public ResponseEntity<Page<ReconciliationRun>> getPaginatedRuns(
+            @PathVariable UUID businessAccountId,
+            @RequestParam(defaultValue = "0") int page,
+            @RequestParam(defaultValue = "10") int size,
+            @RequestParam(required = false) String runType,
+            @RequestParam(required = false) LocalDate from,
+            @RequestParam(required = false) LocalDate to) {
 
-    if (page < 0) {
-        throw new IllegalArgumentException("Page cannot be negative");
-    }
-
-    if (size < 1 || size > 100) {
-        throw new IllegalArgumentException(
-                "Page size must be between 1 and 100"
-        );
-    }
-
-    Pageable pageable = PageRequest.of(
-            page,
-            size,
-            Sort.by(Sort.Direction.DESC, "createdAt")
+        if (page < 0) {
+        throw new ResponseStatusException(
+            HttpStatus.BAD_REQUEST,
+            "Page cannot be negative"
     );
-
-    Page<ReconciliationRun> runs;
-
-    if (runType == null || runType.isBlank()) {
-        runs = runRepository.findByBusinessAccountId(
-                businessAccountId,
-                pageable
-        );
-    } else {
-        runs = runRepository.findByBusinessAccountIdAndRunType(
-                businessAccountId,
-                runType.trim().toUpperCase(),
-                pageable
-        );
-    }
-
-    return ResponseEntity.ok(runs);
 }
+
+        if (size < 1 || size > 100) {
+        throw new ResponseStatusException(
+            HttpStatus.BAD_REQUEST,
+            "Page size must be between 1 and 100"
+    );
+}
+
+        if (from != null && to != null && from.isAfter(to)) {
+        throw new ResponseStatusException(
+            HttpStatus.BAD_REQUEST,
+            "Start date cannot be after end date"
+    );
+}
+
+        OffsetDateTime fromDate = from == null
+                ? null
+                : from.atStartOfDay().atOffset(ZoneOffset.UTC);
+
+        OffsetDateTime toDate = to == null
+                ? null
+                : to.plusDays(1)
+                        .atStartOfDay()
+                        .atOffset(ZoneOffset.UTC);
+
+        String normalizedRunType =
+                runType == null || runType.isBlank()
+                        ? null
+                        : runType.trim().toUpperCase(Locale.ROOT);
+
+        Pageable pageable = PageRequest.of(page, size);
+
+        Page<ReconciliationRun> runs =
+                runRepository.findFilteredRuns(
+                        businessAccountId,
+                        normalizedRunType,
+                        fromDate,
+                        toDate,
+                        pageable
+                );
+
+        return ResponseEntity.ok(runs);
+    }
 
     // Get detailed information about one run
     @GetMapping("/runs/{businessAccountId}/{runId}")
@@ -130,17 +155,17 @@ public ResponseEntity<Page<ReconciliationRun>> getPaginatedRuns(
         );
     }
 
-    // Get aggregate reconciliation statistics, optionally filtered by run type
-@GetMapping("/runs/{businessAccountId}/summary")
-public ResponseEntity<ReconciliationRunSummaryResponse> getRunSummary(
-        @PathVariable UUID businessAccountId,
-        @RequestParam(required = false) String runType) {
+    // Get aggregate reconciliation statistics with optional run-type filtering
+    @GetMapping("/runs/{businessAccountId}/summary")
+    public ResponseEntity<ReconciliationRunSummaryResponse> getRunSummary(
+            @PathVariable UUID businessAccountId,
+            @RequestParam(required = false) String runType) {
 
-    return ResponseEntity.ok(
-            monitoringService.getRunSummary(
-                    businessAccountId,
-                    runType
-            )
-    );
-}
+        return ResponseEntity.ok(
+                monitoringService.getRunSummary(
+                        businessAccountId,
+                        runType
+                )
+        );
+    }
 }
