@@ -21,5 +21,9 @@ public interface ReconciliationDashboardRunMetrics {
 
     Long getUnmatchedRecords();
 
+    Long getStaleRunningRuns();
+
+    Long getRecoveredStaleRuns();
+
     BigDecimal getAverageDurationSeconds();
 }

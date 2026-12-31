@@ -1,10 +1,14 @@
 
 package com.reconcileiq.reconciliation.service;
 
+import com.reconcileiq.reconciliation.dto.ReconciliationDashboardResponse;
 import com.reconcileiq.reconciliation.dto.ReconciliationRunDetailResponse;
 import com.reconcileiq.reconciliation.dto.ReconciliationRunProgressResponse;
 import com.reconcileiq.reconciliation.dto.ReconciliationRunSummaryResponse;
 import com.reconcileiq.reconciliation.entity.ReconciliationRun;
+import com.reconcileiq.reconciliation.projection.ReconciliationDashboardExceptionMetrics;
+import com.reconcileiq.reconciliation.projection.ReconciliationDashboardRunMetrics;
+import com.reconcileiq.reconciliation.repository.ReconciliationExceptionRepository;
 import com.reconcileiq.reconciliation.repository.ReconciliationRunRepository;
 
 import org.springframework.beans.factory.annotation.Value;
@@ -12,6 +16,8 @@ import org.springframework.http.HttpStatus;
 import org.springframework.stereotype.Service;
 import org.springframework.web.server.ResponseStatusException;
 
+import java.math.BigDecimal;
+import java.math.RoundingMode;
 import java.time.OffsetDateTime;
 import java.util.List;
 import java.util.UUID;
@@ -20,13 +26,17 @@ import java.util.UUID;
 public class ReconciliationMonitoringService {
 
     private final ReconciliationRunRepository runRepository;
+    private final ReconciliationExceptionRepository exceptionRepository;
 
     @Value("${reconciliation.stale-run-recovery.timeout-minutes:30}")
     private long heartbeatTimeoutMinutes;
 
     public ReconciliationMonitoringService(
-            ReconciliationRunRepository runRepository) {
+            ReconciliationRunRepository runRepository,
+            ReconciliationExceptionRepository exceptionRepository) {
+
         this.runRepository = runRepository;
+        this.exceptionRepository = exceptionRepository;
     }
 
     public ReconciliationRunDetailResponse getRunDetails(
@@ -109,10 +119,11 @@ public class ReconciliationMonitoringService {
     // Existing method: preserves compatibility with current callers.
     public ReconciliationRunSummaryResponse getRunSummary(
             UUID businessAccountId) {
+
         return getRunSummary(businessAccountId, null);
     }
 
-    // New method: optionally filters summary by run type.
+    // Existing method: optionally filters summary by run type.
     public ReconciliationRunSummaryResponse getRunSummary(
             UUID businessAccountId,
             String runType) {
@@ -169,7 +180,172 @@ public class ReconciliationMonitoringService {
         return response;
     }
 
+    /**
+     * Builds the reconciliation operations dashboard using database
+     * aggregation queries rather than loading all runs and exceptions.
+     */
+    public ReconciliationDashboardResponse getDashboard(
+            UUID businessAccountId,
+            String runType,
+            OffsetDateTime fromDate,
+            OffsetDateTime toDate) {
+
+        String normalizedRunType =
+                runType == null || runType.isBlank()
+                        ? null
+                        : runType.trim().toUpperCase();
+
+        OffsetDateTime staleCutoff =
+                OffsetDateTime.now().minusMinutes(
+                        heartbeatTimeoutMinutes
+                );
+
+        ReconciliationDashboardRunMetrics runMetrics =
+                runRepository.getDashboardRunMetrics(
+                        businessAccountId,
+                        normalizedRunType,
+                        fromDate,
+                        toDate,
+                        staleCutoff
+                );
+
+        ReconciliationDashboardExceptionMetrics exceptionMetrics =
+                exceptionRepository.getDashboardExceptionMetrics(
+                        businessAccountId,
+                        normalizedRunType,
+                        fromDate,
+                        toDate
+                );
+
+        long totalRuns = longOrZero(runMetrics.getTotalRuns());
+        long pendingRuns = longOrZero(runMetrics.getPendingRuns());
+        long runningRuns = longOrZero(runMetrics.getRunningRuns());
+        long completedRuns = longOrZero(runMetrics.getCompletedRuns());
+        long failedRuns = longOrZero(runMetrics.getFailedRuns());
+
+        long totalRecords = longOrZero(runMetrics.getTotalRecords());
+        long matchedRecords = longOrZero(runMetrics.getMatchedRecords());
+        long unmatchedRecords = longOrZero(runMetrics.getUnmatchedRecords());
+
+        long totalExceptions =
+                longOrZero(exceptionMetrics.getTotalExceptions());
+
+        long openExceptions =
+                longOrZero(exceptionMetrics.getOpenExceptions());
+
+        long investigatingExceptions =
+                longOrZero(exceptionMetrics.getInvestigatingExceptions());
+
+        long resolvedExceptions =
+                longOrZero(exceptionMetrics.getResolvedExceptions());
+
+        long ignoredExceptions =
+                longOrZero(exceptionMetrics.getIgnoredExceptions());
+
+        ReconciliationDashboardResponse response =
+                new ReconciliationDashboardResponse();
+
+        // Run statistics
+        ReconciliationDashboardResponse.RunStatistics runStatistics =
+                new ReconciliationDashboardResponse.RunStatistics();
+
+        runStatistics.setTotalRuns(totalRuns);
+        runStatistics.setPendingRuns(pendingRuns);
+        runStatistics.setRunningRuns(runningRuns);
+        runStatistics.setCompletedRuns(completedRuns);
+        runStatistics.setFailedRuns(failedRuns);
+
+        response.setRunStatistics(runStatistics);
+
+        // Matching statistics
+        ReconciliationDashboardResponse.MatchingStatistics matchingStatistics =
+                new ReconciliationDashboardResponse.MatchingStatistics();
+
+        matchingStatistics.setTotalRecords(totalRecords);
+        matchingStatistics.setMatchedRecords(matchedRecords);
+        matchingStatistics.setUnmatchedRecords(unmatchedRecords);
+        matchingStatistics.setMatchingRate(
+                calculatePercentage(matchedRecords, totalRecords)
+        );
+
+        response.setMatchingStatistics(matchingStatistics);
+
+        // Reliability statistics
+        ReconciliationDashboardResponse.Reliability reliability =
+                new ReconciliationDashboardResponse.Reliability();
+
+        long terminalRuns = completedRuns + failedRuns;
+
+        reliability.setSuccessRate(
+                calculatePercentage(completedRuns, terminalRuns)
+        );
+
+        reliability.setAverageDurationSeconds(
+                decimalOrZero(runMetrics.getAverageDurationSeconds())
+                        .setScale(2, RoundingMode.HALF_UP)
+        );
+
+        response.setReliability(reliability);
+
+        // Exception statistics
+        ReconciliationDashboardResponse.ExceptionStatistics exceptionStatistics =
+                new ReconciliationDashboardResponse.ExceptionStatistics();
+
+        exceptionStatistics.setTotalExceptions(totalExceptions);
+        exceptionStatistics.setOpenExceptions(openExceptions);
+        exceptionStatistics.setInvestigatingExceptions(
+                investigatingExceptions
+        );
+        exceptionStatistics.setResolvedExceptions(resolvedExceptions);
+        exceptionStatistics.setIgnoredExceptions(ignoredExceptions);
+
+        response.setExceptionStatistics(exceptionStatistics);
+
+        // Operational health
+        ReconciliationDashboardResponse.OperationalHealth operationalHealth =
+                new ReconciliationDashboardResponse.OperationalHealth();
+
+        operationalHealth.setStaleRunningRuns(
+                longOrZero(runMetrics.getStaleRunningRuns())
+        );
+
+        operationalHealth.setRecoveredStaleRuns(
+                longOrZero(runMetrics.getRecoveredStaleRuns())
+        );
+
+        response.setOperationalHealth(operationalHealth);
+
+        response.setGeneratedAt(OffsetDateTime.now());
+
+        return response;
+    }
+
     private int valueOrZero(Integer value) {
         return value == null ? 0 : value;
+    }
+
+    private long longOrZero(Long value) {
+        return value == null ? 0L : value;
+    }
+
+    private BigDecimal decimalOrZero(BigDecimal value) {
+        return value == null ? BigDecimal.ZERO : value;
+    }
+
+    private BigDecimal calculatePercentage(
+            long numerator,
+            long denominator) {
+
+        if (denominator == 0) {
+            return BigDecimal.ZERO.setScale(2, RoundingMode.HALF_UP);
+        }
+
+        return BigDecimal.valueOf(numerator)
+                .multiply(BigDecimal.valueOf(100))
+                .divide(
+                        BigDecimal.valueOf(denominator),
+                        2,
+                        RoundingMode.HALF_UP
+                );
     }
 }
