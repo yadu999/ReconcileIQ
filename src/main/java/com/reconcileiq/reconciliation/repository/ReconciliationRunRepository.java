@@ -2,6 +2,7 @@
 package com.reconcileiq.reconciliation.repository;
 
 import com.reconcileiq.reconciliation.entity.ReconciliationRun;
+import com.reconcileiq.reconciliation.projection.ReconciliationDashboardRunMetrics;
 
 import jakarta.persistence.LockModeType;
 
@@ -42,11 +43,7 @@ public interface ReconciliationRunRepository
             Pageable pageable);
 
     /**
-     * Retrieves paginated reconciliation runs with optional filters:
-     * run type, status, start date and end date.
-     *
-     * The end date is exclusive because the controller converts
-     * the requested end date to midnight of the following day.
+     * Retrieves paginated reconciliation runs with optional filters.
      */
     @Query(
         value = """
@@ -101,6 +98,94 @@ public interface ReconciliationRunRepository
             @Param("fromDate") OffsetDateTime fromDate,
             @Param("toDate") OffsetDateTime toDate,
             Pageable pageable);
+
+    /**
+     * Aggregates reconciliation run metrics directly in PostgreSQL.
+     */
+    @Query(value = """
+            SELECT
+                COUNT(*) AS "totalRuns",
+
+                COUNT(*) FILTER (
+                    WHERE r.status = 'PENDING'
+                ) AS "pendingRuns",
+
+                COUNT(*) FILTER (
+                    WHERE r.status = 'RUNNING'
+                ) AS "runningRuns",
+
+                COUNT(*) FILTER (
+                    WHERE r.status = 'COMPLETED'
+                ) AS "completedRuns",
+
+                COUNT(*) FILTER (
+                    WHERE r.status = 'FAILED'
+                ) AS "failedRuns",
+
+                COALESCE(
+                    SUM(COALESCE(r.total_records, 0)),
+                    0
+                ) AS "totalRecords",
+
+                COALESCE(
+                    SUM(COALESCE(r.matched_records, 0)),
+                    0
+                ) AS "matchedRecords",
+
+                COALESCE(
+                    SUM(COALESCE(r.unmatched_records, 0)),
+                    0
+                ) AS "unmatchedRecords",
+
+                COALESCE(
+                    AVG(
+                        EXTRACT(
+                            EPOCH FROM (r.completed_at - r.started_at)
+                        )
+                    ) FILTER (
+                        WHERE r.status = 'COMPLETED'
+                          AND r.started_at IS NOT NULL
+                          AND r.completed_at IS NOT NULL
+                          AND r.completed_at >= r.started_at
+                    ),
+                    0
+                ) AS "averageDurationSeconds",
+
+                COUNT(*) FILTER (
+                    WHERE r.status = 'RUNNING'
+                      AND COALESCE(
+                          r.last_heartbeat_at,
+                          r.started_at,
+                          r.created_at
+                      ) < :staleCutoff
+                ) AS "staleRunningRuns",
+
+                COUNT(*) FILTER (
+                    WHERE r.status = 'FAILED'
+                      AND r.summary ->> 'errorCode' = 'STALE_RUN_RECOVERED'
+                ) AS "recoveredStaleRuns"
+
+            FROM reconciliation_runs r
+            WHERE r.business_account_id = :businessAccountId
+              AND (
+                  CAST(:runType AS VARCHAR) IS NULL
+                  OR r.run_type = CAST(:runType AS VARCHAR)
+              )
+              AND (
+                  CAST(:fromDate AS TIMESTAMPTZ) IS NULL
+                  OR r.created_at >= CAST(:fromDate AS TIMESTAMPTZ)
+              )
+              AND (
+                  CAST(:toDate AS TIMESTAMPTZ) IS NULL
+                  OR r.created_at < CAST(:toDate AS TIMESTAMPTZ)
+              )
+            """, nativeQuery = true)
+    ReconciliationDashboardRunMetrics getDashboardRunMetrics(
+            @Param("businessAccountId") UUID businessAccountId,
+            @Param("runType") String runType,
+            @Param("fromDate") OffsetDateTime fromDate,
+            @Param("toDate") OffsetDateTime toDate,
+            @Param("staleCutoff") OffsetDateTime staleCutoff);
 
     @Lock(LockModeType.PESSIMISTIC_WRITE)
     @Query("""
